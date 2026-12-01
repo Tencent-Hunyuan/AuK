@@ -577,6 +577,12 @@ Conversion folds the weight-norm pairs and transposes convolution weights; the
 result is about 28 GB of fp32 MLX weights. It is a one-time step — the converted
 files are read directly at inference.
 
+After verifying inference for each converted variant, MLX-only setups can remove
+the original PyTorch weights (about 25 GB for Base and Flash together). Keep the
+variant configs, Qwen processor files, and converted MLX weights. If you always
+run with `--bits 8`, verify the pre-quantized DiT and Thinker files before
+removing their fp32 copies. PyTorch inference or re-conversion needs the originals.
+
 ### Inference
 
 ```bash
