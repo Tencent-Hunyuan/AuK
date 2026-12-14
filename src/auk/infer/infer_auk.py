@@ -111,8 +111,8 @@ class AukInfer:
             num_channels=self.latent_dim,
             **schedule_config,
         )
-        # With sequential_offload, keep transformer weights in the target autocast dtype (e.g. bf16)
-        # to halve DiT VRAM (~5.8 GiB -> ~2.9 GiB); ODE integration still runs in fp32.
+        # With sequential_offload, keep transformer weights in the target autocast dtype
+        # to halve DiT VRAM.
         model.transformer.to(self.dtype if sequential_offload else torch.float32)
 
         # --- load EMA weights (strip "ema_model." prefix; text_encoder.* comes from Qwen snapshot) ---
@@ -132,7 +132,7 @@ class AukInfer:
             if sequential_offload:
                 from accelerate import cpu_offload as sequential_cpu_offload
 
-                # Sequential (layer-by-layer) offload for Qwen avoids loading all ~7.6 GB onto GPU at once.
+                # Sequential offload for Qwen.
                 sequential_cpu_offload(self.model.text_encoder, execution_device=self.device)
                 _, transformer_hook = cpu_offload_with_hook(self.model.transformer, self.device)
                 self._offload_hooks = (transformer_hook,)
