@@ -33,13 +33,16 @@ class AukInfer:
         dtype: str = "bf16",
         qwen_path: str | None = None,
         cpu_offload: bool = False,
+        sequential_offload: bool = False,
     ):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.dtype = _DTYPE_MAP.get(dtype, torch.bfloat16)
         self.cpu_offload = cpu_offload
-        if cpu_offload and (not self.device.startswith("cuda") or not torch.cuda.is_available()):
-            raise ValueError("cpu_offload requires a CUDA device.")
-        load_device = "cpu" if cpu_offload else self.device
+        self.sequential_offload = sequential_offload
+        self._any_offload = cpu_offload or sequential_offload
+        if self._any_offload and (not self.device.startswith("cuda") or not torch.cuda.is_available()):
+            raise ValueError("cpu_offload and sequential_offload require a CUDA device.")
+        load_device = "cpu" if self._any_offload else self.device
 
         config = OmegaConf.load(config_path)
         if qwen_path:
@@ -108,23 +111,36 @@ class AukInfer:
             num_channels=self.latent_dim,
             **schedule_config,
         )
-        model.transformer.to(torch.float32)
+        # With sequential_offload, keep transformer weights in the target autocast dtype (e.g. bf16)
+        # to halve DiT VRAM (~5.8 GiB -> ~2.9 GiB); ODE integration still runs in fp32.
+        model.transformer.to(self.dtype if sequential_offload else torch.float32)
 
         # --- load EMA weights (strip "ema_model." prefix; text_encoder.* comes from Qwen snapshot) ---
         self._load_ema_weights(model, ckpt_path)
         self.model = model.to(load_device)
         self.model.eval()
 
-        if cpu_offload:
+        self._offload_hooks = ()
+        self._transformer_offload_hook = None
+        if self._any_offload:
             from accelerate import cpu_offload_with_hook
             from accelerate.utils import set_module_tensor_to_device
 
             # Keep only the small layer-fusion parameters on GPU, not the child models.
             for name, _ in self.model.named_parameters(recurse=False):
                 set_module_tensor_to_device(self.model, name, self.device)
-            _, text_hook = cpu_offload_with_hook(self.model.text_encoder, self.device)
-            _, transformer_hook = cpu_offload_with_hook(self.model.transformer, self.device, prev_module_hook=text_hook)
-            self._offload_hooks = (text_hook, transformer_hook)
+            if sequential_offload:
+                from accelerate import cpu_offload as sequential_cpu_offload
+
+                # Sequential (layer-by-layer) offload for Qwen avoids loading all ~7.6 GB onto GPU at once.
+                sequential_cpu_offload(self.model.text_encoder, execution_device=self.device)
+                _, transformer_hook = cpu_offload_with_hook(self.model.transformer, self.device)
+                self._offload_hooks = (transformer_hook,)
+            else:
+                _, text_hook = cpu_offload_with_hook(self.model.text_encoder, self.device)
+                _, transformer_hook = cpu_offload_with_hook(self.model.transformer, self.device, prev_module_hook=text_hook)
+                self._offload_hooks = (text_hook, transformer_hook)
+            self._transformer_offload_hook = transformer_hook
 
     def _load_ema_weights(self, model: CFMEdit, ckpt_path: str):
         logger.info(f"Loading model checkpoint from {ckpt_path} ...")
@@ -241,8 +257,10 @@ class AukInfer:
         if torch.isnan(gen_latent).any() or torch.isinf(gen_latent).any():
             raise RuntimeError("Generated latent contains NaN/Inf.")
 
-        if self.cpu_offload:
-            self._offload_hooks[1].offload()
+        if self._transformer_offload_hook is not None:
+            self._transformer_offload_hook.offload()
+            with torch.cuda.device(self.device):
+                torch.cuda.empty_cache()
         gen_latent = self.vae_model.denormalize(gen_latent)
         gen_latent = gen_latent.permute(0, 2, 1)  # [1, D, T_new]
 
@@ -311,7 +329,7 @@ class AukInfer:
                 seed=seed,
             )
         finally:
-            if self.cpu_offload:
+            if self._any_offload:
                 self.model.transformer.clear_cache()
                 for hook in self._offload_hooks:
                     hook.offload()

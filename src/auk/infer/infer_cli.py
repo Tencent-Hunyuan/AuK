@@ -53,6 +53,13 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="offload the Qwen text encoder and DiT to CPU when idle; keep the VAE on CUDA",
     )
+    p.add_argument(
+        "--sequential-offload",
+        "--sequential_offload",
+        dest="sequential_offload",
+        action="store_true",
+        help="low-VRAM mode (~4 GiB): layer-by-layer CPU offload for Qwen, bf16/fp16 DiT offload, and cache flush before VAE decode",
+    )
 
     p.add_argument("--output", "-o", required=True, help="output wav path")
     return p
@@ -78,6 +85,7 @@ def main():
         dtype=args.dtype,
         qwen_path=args.qwen_path,
         cpu_offload=args.cpu_offload,
+        sequential_offload=args.sequential_offload,
     )
 
     # no --audio => Instruct TTS; generate() appends the |<no_prompt_audio>| marker for the text-only turn

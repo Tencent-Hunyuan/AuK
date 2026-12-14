@@ -606,6 +606,13 @@ def main():
         action="store_true",
         help="offload the Qwen text encoder and DiT to CPU when idle; keep the VAE on CUDA",
     )
+    p.add_argument(
+        "--sequential-offload",
+        "--sequential_offload",
+        dest="sequential_offload",
+        action="store_true",
+        help="low-VRAM mode (~4 GiB): layer-by-layer CPU offload for Qwen, bf16/fp16 DiT offload, and cache flush before VAE decode",
+    )
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=7860)
     p.add_argument("--share", action="store_true")
@@ -634,7 +641,13 @@ def main():
         CKPT_PATHS[label] = checkpoint
         CONFIG_PATHS[label] = config
 
-    ENGINE_KWARGS.update(device=args.device, dtype=args.dtype, qwen_path=args.qwen_path, cpu_offload=args.cpu_offload)
+    ENGINE_KWARGS.update(
+        device=args.device,
+        dtype=args.dtype,
+        qwen_path=args.qwen_path,
+        cpu_offload=args.cpu_offload,
+        sequential_offload=args.sequential_offload,
+    )
     DEVICE_PATHS[BASE_LABEL] = args.base_device
     DEVICE_PATHS[FLASH_LABEL] = args.flash_device
 
