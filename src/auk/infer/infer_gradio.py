@@ -611,7 +611,7 @@ def main():
         "--sequential_offload",
         dest="sequential_offload",
         action="store_true",
-        help="low-VRAM mode (~4 GiB): layer-by-layer CPU offload for Qwen, bf16/fp16 DiT offload, and cache flush before VAE decode",
+        help="layer-by-layer CPU offload for Qwen, bf16/fp16 DiT offload, and cache flush before VAE decode",
     )
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=7860)
