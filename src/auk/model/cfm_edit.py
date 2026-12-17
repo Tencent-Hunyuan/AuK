@@ -186,6 +186,10 @@ class CFMEdit(nn.Module):
         else:
             target_mask = None
 
+        # Check once for padding (one sync) instead of per layer per step.
+        masks = [m for m in (ref_mask, context_mask, target_mask) if m is not None]
+        use_attn_mask = not torch.stack([m.all() for m in masks]).all().item()
+
         def fn(t, x):
             if cfg_strength < 1e-5:
                 return self.transformer(
@@ -196,6 +200,7 @@ class CFMEdit(nn.Module):
                     c_mask=context_mask,
                     ref=ref_latent,
                     ref_mask=ref_mask,
+                    use_attn_mask=use_attn_mask,
                     drop_audio_cond=False,
                     drop_text=False,
                     cache=True,
@@ -208,6 +213,7 @@ class CFMEdit(nn.Module):
                 c_mask=context_mask,
                 ref=ref_latent,
                 ref_mask=ref_mask,
+                use_attn_mask=use_attn_mask,
                 cfg_infer=True,
                 cache=True,
             )

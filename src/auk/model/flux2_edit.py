@@ -259,6 +259,7 @@ class Flux2Edit(nn.Module):
         cache: bool = False,
         ref: float["b np d"] | None = None,  # prompt audio latent
         ref_mask: bool["b np"] | None = None,
+        use_attn_mask: bool = True,  # False: nothing is padded, skip attention masks
     ):
         # print(x.shape)
         batch = x.shape[0]
@@ -302,6 +303,10 @@ class Flux2Edit(nn.Module):
         else:
             c = self.project_text(text, drop_text=drop_text)  # b, seq, d
             x, audio_mask, prompt_len = self._embed_audio(x, ref, drop_audio_cond=drop_audio_cond, mask=mask, ref_mask=ref_mask)
+
+        if not use_attn_mask:
+            # All-valid mask == no mask; lets SDPA use its fast kernels.
+            audio_mask = c_mask = None
 
         seq_len = x.shape[1]  # reference audio prompt | noised audio latent
         text_len = c.shape[1]  # nt
