@@ -116,6 +116,10 @@ class AukInfer:
         model.transformer.to(self.dtype if sequential_offload else torch.float32)
         # Keep RoPE in fp32 (before weight load so inv_freq loads exactly).
         model.transformer.rotary_embed.to(torch.float32)
+        if sequential_offload:
+            for module in model.transformer.modules():
+                if isinstance(module, (torch.nn.RMSNorm, torch.nn.LayerNorm)):
+                    module.to(torch.float32)
 
         # --- load EMA weights (strip "ema_model." prefix; text_encoder.* comes from Qwen snapshot) ---
         self._load_ema_weights(model, ckpt_path)
